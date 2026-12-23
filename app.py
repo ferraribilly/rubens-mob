@@ -3618,7 +3618,7 @@ def _token_loja_ativacao():
         return ""
 
 
-def _chave_ativacao_valida(chave):
+def _chave_ativacao_valida(chave, _perguntar_loja=True):
     chave = str(chave or "").strip().upper()
     if not chave:
         return False
@@ -3627,17 +3627,30 @@ def _chave_ativacao_valida(chave):
         return True
     try:
         col = _colecao_nome("ativacoes")
-        if col is not None:
-            return bool(col.find_one({"chave": chave, "status": "approved"}))
+        if col is not None and col.find_one({"chave": chave, "status": "approved"}):
+            return True
     except Exception:
         pass
+    loja = os.getenv("LOJA_ATIVACAO_URL",
+                     "https://corridas-dg3u.onrender.com").strip().rstrip("/")
+    if _perguntar_loja and loja and chave.startswith("ATIV-"):
+        try:
+            req = urllib.request.Request(
+                loja + "/api/ativacao/verificar",
+                data=json.dumps({"chave": chave, "_da_copia": True}).encode(),
+                headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                return bool(json.loads(resp.read()).get("valida"))
+        except Exception:
+            pass
     return False
 
 
 @app.route("/api/ativacao/verificar", methods=["POST"])
 def api_ativacao_verificar():
     dados = request.get_json(force=True, silent=True) or {}
-    valida = _chave_ativacao_valida(dados.get("chave"))
+    valida = _chave_ativacao_valida(dados.get("chave"),
+                                    _perguntar_loja=not dados.get("_da_copia"))
     return jsonify({"ok": True, "valida": valida})
 
 
